@@ -1,0 +1,53 @@
+__pycache__/
+*.py[cod]
+*.so
+.Python
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.venv/
+venv/
+ENV/
+build/
+dist/
+wheelhouse/
+*.egg-info/
+.DS_Store
+docs/_build/
+docs/_autosummary/
+
+# Local analysis outputs
+data/
+results/
+plots/
+output/
+outputs/
+# CopyKAT side-effect files (written to cwd by copykat::copykat)
+*_copykat_*.txt
+*_copykat_*.jpeg
+*_copykat_CNA_results.seg
+*.h5ad
+*.h5
+*.loom
+*.rds
+*.png
+*.jpg
+*.jpeg
+*.pdf
+*.svg
+
+# Local duplicate/editor files
+README copy.md
+
+
+# Tutorial outputs
+notebooks/tutorial_outputs/
+
+# Private tutorial notebook
+notebooks/tutorial_InSituCNV.ipynb

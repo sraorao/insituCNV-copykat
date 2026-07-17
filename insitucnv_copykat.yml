@@ -1,0 +1,46 @@
+name: insitucnv_copykat
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # --- Python / InSituCNV stack (mirrors insitucnv.yml) ---
+  - python=3.11
+  - pip
+  - anndata>=0.10,<0.12
+  - h5py
+  - jupyterlab
+  # Upstream InSituCNV uses matplotlib.cm.get_cmap, removed in matplotlib 3.9;
+  # pin below 3.9 so both backends' plotting code runs.
+  - matplotlib>=3.8,<3.9
+  - numpy>=1.26
+  - pandas>=2.1
+  - pybiomart
+  - python-igraph
+  - leidenalg
+  - scanpy>=1.10
+  - squidpy
+  - spatialdata
+  - spatialdata-io
+  - zarr<3
+  - scikit-learn>=1.4
+  - scipy
+  - scvelo>=0.3.3
+  - seaborn>=0.13
+  - tqdm
+  # --- R <-> Python bridge for the CopyKAT backend ---
+  - rpy2>=3.5
+  # --- R + CopyKAT dependencies (all CRAN, from copykat DESCRIPTION) ---
+  - r-base>=4.2
+  - r-remotes
+  - r-paralleldist
+  - r-dlm
+  - r-gplots
+  - r-rcolorbrewer
+  - r-mixtools
+  - r-cluster
+  - r-mcmcpack
+  - r-transport
+  - pip:
+      - infercnvpy>=0.6.0
+      # CopyKAT itself is installed from GitHub after env creation:
+      #   R -e 'remotes::install_github("navinlabcode/copykat", dependencies=FALSE)'
