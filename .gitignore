@@ -28,7 +28,7 @@ results/
 plots/
 output/
 outputs/
-test_backend_comparison/
+test_backend_comparison*/
 # CopyKAT side-effect files (written to cwd by copykat::copykat)
 *_copykat_*.txt
 *_copykat_*.jpeg

@@ -29,6 +29,8 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
+# These are overridden from CLI args in main() so the script is reusable across
+# datasets (e.g. Region 2 / Region 4).
 DATA = (
     "/path/to/xenium/"
     "<RUN_ID>/"
@@ -40,6 +42,9 @@ CELLTYPE_KEY = "cell_type"          # our renamed copy of cluster_labels_leiden_
 SRC_CELLTYPE = "cluster_labels_leiden_r1.0"
 SRC_CLUSTER = "clustering_leiden_r1.0"
 REFERENCE_CATEGORIES = ["Normal reference"]
+# Regex (case-insensitive) marking malignant cell types as "tumor" for the
+# comparison summary. Catches PCa (Region 2) and cancer/NEPC (Region 4).
+TUMOR_PATTERN = r"pca|cancer|carcinoma|tumou?r|malignant|nepc"
 CLUSTER_RES = 0.2
 SEED = 0
 
@@ -278,8 +283,10 @@ def stage_e(out: Path):
          "copykat_pred": pred.to_numpy(), "copykat_status": status.to_numpy()},
         index=common,
     )
-    df["is_PCa"] = df["cell_type"].str.startswith("PCa")
-    df["is_benign_ref"] = df["cell_type"] == REFERENCE_CATEGORIES[0]
+    ref_label = REFERENCE_CATEGORIES[0]
+    # "tumor" = malignant cell types (regex); never the reference itself.
+    df["is_tumor"] = df["cell_type"].str.contains(TUMOR_PATTERN, case=False, regex=True) & (df["cell_type"] != ref_label)
+    df["is_ref"] = df["cell_type"] == ref_label
     # CopyKAT's binary call lives in copykat_pred (aneuploid/diploid/not.defined).
     pred_l = df["copykat_pred"].str.lower()
     df["is_aneuploid"] = pred_l.str.contains("aneuploid")
@@ -302,8 +309,8 @@ def stage_e(out: Path):
     # Spearman correlation of per-cell CNV magnitude.
     rho, pval = spearmanr(mag_i, mag_c)
 
-    # Cross-tab CopyKAT call vs PCa/Benign truth.
-    truth = np.where(df["is_PCa"], "PCa", np.where(df["is_benign_ref"], "Normal reference", "other"))
+    # Cross-tab CopyKAT call vs tumor/reference truth.
+    truth = np.where(df["is_tumor"], "tumor", np.where(df["is_ref"], ref_label, "other"))
     ctab = pd.crosstab(truth, df["copykat_pred"])
     ctab.to_csv(comp / "crosstab_truth_vs_copykat.csv")
     print("\n=== crosstab truth vs CopyKAT call ===")
@@ -311,13 +318,14 @@ def stage_e(out: Path):
 
     summary = {
         "n_cells_compared": int(len(df)),
+        "reference_label": ref_label,
         "copykat_pred_counts": {k: int(v) for k, v in df["copykat_pred"].value_counts().items()},
         "spearman_magnitude_infercnv_vs_copykat": {"rho": float(rho), "p": float(pval)},
-        "pct_PCa_called_aneuploid": float(100.0 * df.loc[df.is_PCa, "is_aneuploid"].mean()) if df.is_PCa.any() else None,
-        "pct_BenignPrEp1_called_diploid": float(100.0 * df.loc[df.is_benign_ref, "is_diploid"].mean()) if df.is_benign_ref.any() else None,
-        "infercnv_mag_PCa_vs_benign": {
-            "PCa_mean": float(df.loc[df.is_PCa, "infercnv_mag"].mean()),
-            "BenignPrEp1_mean": float(df.loc[df.is_benign_ref, "infercnv_mag"].mean()),
+        "pct_tumor_called_aneuploid": float(100.0 * df.loc[df.is_tumor, "is_aneuploid"].mean()) if df.is_tumor.any() else None,
+        "pct_reference_called_diploid": float(100.0 * df.loc[df.is_ref, "is_diploid"].mean()) if df.is_ref.any() else None,
+        "infercnv_mag_tumor_vs_reference": {
+            "tumor_mean": float(df.loc[df.is_tumor, "infercnv_mag"].mean()) if df.is_tumor.any() else None,
+            "reference_mean": float(df.loc[df.is_ref, "infercnv_mag"].mean()) if df.is_ref.any() else None,
         },
     }
     (comp / "summary.json").write_text(json.dumps(summary, indent=2))
@@ -336,10 +344,10 @@ def stage_e(out: Path):
     fig.savefig(comp / "infercnv_mag_by_copykat_call.png", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
-    # Plot 2: scatter per-cell magnitude, colored by PCa/benign.
+    # Plot 2: scatter per-cell magnitude, colored by tumor/reference.
     fig, ax = plt.subplots(figsize=(6, 6))
-    for label, sub in [("PCa", df[df.is_PCa]), ("Normal reference", df[df.is_benign_ref]),
-                       ("other", df[~df.is_PCa & ~df.is_benign_ref])]:
+    for label, sub in [("tumor", df[df.is_tumor]), (ref_label, df[df.is_ref]),
+                       ("other", df[~df.is_tumor & ~df.is_ref])]:
         ax.scatter(sub["infercnv_mag"], sub["copykat_mag"], s=4, alpha=0.4, label=label)
     ax.set_xlabel("inferCNV magnitude"); ax.set_ylabel("CopyKAT magnitude")
     ax.set_title(f"Per-cell CNV magnitude (Spearman rho={rho:.2f})")
@@ -350,8 +358,8 @@ def stage_e(out: Path):
     # Plot 3: side-by-side spatial tumor signal.
     coords = ai.obsm["spatial"]
     fig, axes = plt.subplots(1, 3, figsize=(21, 7))
-    axes[0].scatter(coords[:, 0], coords[:, 1], c=df["is_PCa"].map({True: "crimson", False: "lightgray"}), s=5, linewidths=0)
-    axes[0].set_title("cell type: PCa (red)")
+    axes[0].scatter(coords[:, 0], coords[:, 1], c=df["is_tumor"].map({True: "crimson", False: "lightgray"}), s=5, linewidths=0)
+    axes[0].set_title("cell type: tumor (red)")
     sc0 = axes[1].scatter(coords[:, 0], coords[:, 1], c=mag_i, cmap="viridis", s=5, linewidths=0)
     axes[1].set_title("inferCNV magnitude"); fig.colorbar(sc0, ax=axes[1], shrink=0.7)
     axes[2].scatter(coords[:, 0], coords[:, 1], c=df["is_aneuploid"].map({True: "crimson", False: "lightgray"}), s=5, linewidths=0)
@@ -370,7 +378,7 @@ def stage_f(out: Path):
     import scanpy as sc
     from insitucnv.tl import cluster_cnv_resolutions, compute_cnv_neighbors, run_infercnv
 
-    fout = out / "infercnv_full135k"
+    fout = out / "infercnv_full"
     fout.mkdir(parents=True, exist_ok=True)
     adata = sc.read_h5ad(out / "adata_epithelial_full.h5ad")
     adata.obs[CELLTYPE_KEY] = adata.obs[CELLTYPE_KEY].astype("category")
@@ -383,20 +391,32 @@ def stage_f(out: Path):
     cluster_cnv_resolutions(prep, [CLUSTER_RES])
     prep.obs["cnv_magnitude"] = _per_cell_cnv_magnitude(prep)
     _backend_plots(prep, "infercnv_full", fout)
-    prep.write(fout / "adata_infercnv_full135k.h5ad", compression="gzip")
+    prep.write(fout / "adata_infercnv_full.h5ad", compression="gzip")
     print(f"   Stage F done -> {fout}", flush=True)
 
 
 # --------------------------------------------------------------------------- #
 def main():
+    global DATA, CACHE, REFERENCE_CATEGORIES, TUMOR_PATTERN
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="test_backend_comparison", help="output folder (in repo)")
+    ap.add_argument("--data", default=DATA, help="Xenium dataset output dir containing sdata_cached.zarr")
+    ap.add_argument("--reference", default=",".join(REFERENCE_CATEGORIES),
+                    help="comma-separated normal reference cell type(s), e.g. 'Neuroendocrine cells'")
+    ap.add_argument("--tumor-pattern", default=TUMOR_PATTERN,
+                    help="case-insensitive regex marking malignant cell types as 'tumor' in the summary")
     ap.add_argument("--stage", default="all", choices=["A", "BCD", "E", "F", "all"])
     ap.add_argument("--cap-per-type", type=int, default=1250, help="max cells per cell type in subsample")
     ap.add_argument("--target-cells", type=int, default=10000)
     ap.add_argument("--n-cores", type=int, default=min(8, os.cpu_count() or 1))
     args = ap.parse_args()
+
+    DATA = args.data
+    CACHE = f"{DATA}/sdata_cached.zarr/adata_cnv_cache.h5ad"
+    REFERENCE_CATEGORIES = [c.strip() for c in args.reference.split(",") if c.strip()]
+    TUMOR_PATTERN = args.tumor_pattern
     out = Path(args.out).resolve()
+    print(f"DATA={DATA}\nREFERENCE={REFERENCE_CATEGORIES}\nOUT={out}", flush=True)
 
     if args.stage in ("A", "all"):
         stage_a(out, args.target_cells, args.cap_per_type)
