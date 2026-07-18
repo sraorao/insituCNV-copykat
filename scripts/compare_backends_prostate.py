@@ -1,18 +1,26 @@
-"""Compare the inferCNV and CopyKAT backends of InSituCNV on the example prostate
-Xenium sample (epithelial-only working object).
+"""Compare the inferCNV and CopyKAT backends of InSituCNV on a Xenium sample.
 
-Runs both backends on an identical stratified subsample (Normal reference as the
-normal reference), produces per-backend heatmaps/spatial plots, a head-to-head
-comparison, and a bonus full-135k inferCNV run.
+Point ``--data`` at a Xenium output directory containing an InSituCNV working
+object at ``sdata_cached.zarr/adata_cnv_cache.h5ad`` (sparse ``raw_counts`` layer,
+genomic positions in ``var``, spatial coords, and a cell-type column
+``cluster_labels_leiden_r1.0``). Both backends run on an identical stratified
+subsample with ``--reference`` cell type(s) as the normal baseline, producing
+per-backend heatmaps/spatial plots, a head-to-head comparison, and a bonus
+full-dataset inferCNV run.
 
 Stages (``--stage``):
   A   extract a consistent snapshot from the (volatile) cnv cache + subsample
   BCD run both backends on the subsample + per-backend plots
   E   comparison stats/plots
-  F   bonus inferCNV on the full 135k epithelial set
+  F   bonus inferCNV on the full dataset
   all A -> BCD -> E (F run separately as it is heavy)
 
 Read-only w.r.t. the data folder; all output goes to ``--out``.
+
+Example:
+  python scripts/compare_backends_prostate.py --stage all \
+    --data /path/to/xenium_output --reference "Benign epithelium" \
+    --out test_backend_comparison
 """
 
 from __future__ import annotations
@@ -29,19 +37,14 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
-# These are overridden from CLI args in main() so the script is reusable across
-# datasets (e.g. Region 2 / Region 4).
-DATA = (
-    "/path/to/xenium/"
-    "<RUN_ID>/"
-    "<SAMPLE_ID>"
-)
-CACHE = f"{DATA}/sdata_cached.zarr/adata_cnv_cache.h5ad"
+# Set from CLI args in main(); no dataset path is baked into the source.
+DATA = None
+CACHE = None
 
 CELLTYPE_KEY = "cell_type"          # our renamed copy of cluster_labels_leiden_r1.0
 SRC_CELLTYPE = "cluster_labels_leiden_r1.0"
 SRC_CLUSTER = "clustering_leiden_r1.0"
-REFERENCE_CATEGORIES = ["Normal reference"]
+REFERENCE_CATEGORIES = []           # set from --reference in main()
 # Regex (case-insensitive) marking malignant cell types as "tumor" for the
 # comparison summary. Catches PCa (Region 2) and cancer/NEPC (Region 4).
 TUMOR_PATTERN = r"pca|cancer|carcinoma|tumou?r|malignant|nepc"
@@ -400,9 +403,9 @@ def main():
     global DATA, CACHE, REFERENCE_CATEGORIES, TUMOR_PATTERN
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="test_backend_comparison", help="output folder (in repo)")
-    ap.add_argument("--data", default=DATA, help="Xenium dataset output dir containing sdata_cached.zarr")
-    ap.add_argument("--reference", default=",".join(REFERENCE_CATEGORIES),
-                    help="comma-separated normal reference cell type(s), e.g. 'Neuroendocrine cells'")
+    ap.add_argument("--data", required=True, help="Xenium dataset output dir containing sdata_cached.zarr")
+    ap.add_argument("--reference", required=True,
+                    help="comma-separated normal reference cell type name(s) from cluster_labels_leiden_r1.0")
     ap.add_argument("--tumor-pattern", default=TUMOR_PATTERN,
                     help="case-insensitive regex marking malignant cell types as 'tumor' in the summary")
     ap.add_argument("--stage", default="all", choices=["A", "BCD", "E", "F", "all"])

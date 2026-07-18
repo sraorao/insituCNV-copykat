@@ -1,4 +1,21 @@
-# InSituCNV
+# InSituCNV + CopyKAT backend
+
+> ## ⚠️ Attribution — this is a fork
+>
+> This repository is a **fork of [Moldia/InSituCNV](https://github.com/Moldia/InSituCNV)**.
+> **All credit for InSituCNV — the method, the package, and the original code — belongs to
+> the InSituCNV authors (Jensen et al., Moldia lab).** This fork adds *only* an optional
+> [CopyKAT](https://github.com/navinlabcode/copykat) backend as an alternative to
+> `infercnvpy`; everything else is their work, unchanged.
+>
+> - Original repository: https://github.com/Moldia/InSituCNV
+> - Original paper: Jensen et al., *In Situ* inference of copy number variations in
+>   image-based spatial transcriptomics, bioRxiv (2025),
+>   https://doi.org/10.1101/2025.07.02.662761
+> - CopyKAT: Gao et al., [navinlabcode/copykat](https://github.com/navinlabcode/copykat)
+>
+> If you use this work, please cite the original InSituCNV paper (and CopyKAT if you use
+> that backend). Please direct questions about the core method to the upstream project.
 
 Reusable notebook workflow for inferring copy-number variation (CNV) profiles
 from image-based spatial transcriptomics data.
