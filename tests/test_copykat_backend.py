@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 from scipy import sparse
 
-from insitucnv.tl import run_copykat  # exported alongside run_infercnv
+from insitucnv.tl import propagate_cnv_labels, run_copykat  # exported alongside run_infercnv
 from insitucnv.tl.copykat import (
     _apply_copykat_result,
     _chr_pos_from_chroms,
@@ -110,6 +110,52 @@ def test_apply_copykat_result_maps_into_anndata():
     assert data.obs["cnv_status"]["c1"] == "normal"
     assert data.obs["cnv_status"]["c3"] == "tumor"
     assert data.uns["cnv"]["chr_pos"] == {"chr1": 0, "chr2": 3}
+
+
+# --- propagate_cnv_labels (no R needed) ---
+
+def _labeled_and_full():
+    # Full: 6 cells in 3 transcriptomic clusters; labeled: 3 of them (one per cluster).
+    full = ad.AnnData(
+        X=np.zeros((6, 2)),
+        obs=pd.DataFrame(
+            {"leiden": ["0", "0", "1", "1", "2", "2"]},
+            index=[f"c{i}" for i in range(6)],
+        ),
+    )
+    full.obsm["X_pca"] = np.array([[0.0, 0], [0.1, 0], [5, 0], [5.1, 0], [10, 0], [10.1, 0]])
+    labeled = full[["c0", "c2", "c4"]].copy()
+    labeled.obs["cnv_status"] = pd.Categorical(["normal", "tumor", "tumor"])
+    return full, labeled
+
+
+def test_propagate_cluster_majority():
+    full, labeled = _labeled_and_full()
+    out = propagate_cnv_labels(full, labeled, label_keys=["cnv_status"], method="cluster", cluster_key="leiden")
+    s = out.obs["cnv_status_propagated"].astype(str)
+    assert s.loc["c1"] == "normal"   # same cluster as labeled c0 (normal)
+    assert s.loc["c3"] == "tumor"    # same cluster as labeled c2 (tumor)
+    assert s.loc["c5"] == "tumor"    # same cluster as labeled c4 (tumor)
+    assert out.uns["insitucnv"]["label_propagation"]["coverage"]["cnv_status"] == 1.0
+
+
+def test_propagate_cluster_unknown_for_unlabeled_cluster():
+    full, labeled = _labeled_and_full()
+    labeled = labeled[["c0"]].copy()  # only cluster 0 labeled
+    out = propagate_cnv_labels(full, labeled, label_keys=["cnv_status"], method="cluster", cluster_key="leiden")
+    s = out.obs["cnv_status_propagated"].astype(str)
+    assert set(s.loc[["c2", "c3", "c4", "c5"]]) == {"unknown"}
+    assert s.loc["c1"] == "normal"
+
+
+def test_propagate_knn():
+    full, labeled = _labeled_and_full()
+    out = propagate_cnv_labels(full, labeled, label_keys=["cnv_status"], method="knn",
+                               embedding="X_pca", n_neighbors=1)
+    s = out.obs["cnv_status_propagated"].astype(str)
+    assert s.loc["c1"] == "normal"   # nearest labeled cell is c0
+    assert s.loc["c3"] == "tumor"    # nearest labeled cell is c2
+    assert len(s) == 6 and "unknown" not in set(s)
 
 
 # --- Integration (requires R + copykat) ---

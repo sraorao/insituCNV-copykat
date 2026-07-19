@@ -22,6 +22,19 @@ tuned for that setting. Two of its filters matter for sparse spatial panels:
   smoothing (the default ``input_layer="M"``) fills in most zeros, so genes
   comfortably pass these filters; feeding raw counts (``use_raw_counts=True``)
   is closer to CopyKAT's native expectation but keeps the panel sparse.
+
+Runtime
+-------
+CopyKAT's cost is dominated by a full cell x cell ``parallelDist`` + ``hclust``
+that runs a few times (baseline/prediction and its internal heatmaps), so wall
+time scales roughly O(cells^2) -- e.g. ~2 h for ~10k cells. Levers:
+
+* **Fewer cells** is the strongest lever (quadratic): ~4k cells run ~5-6x faster.
+* ``skip_internal_plots=True`` (default) no-ops CopyKAT's internal heatmap.3, which
+  only writes a jpeg InSituCNV never uses (it renders its own from ``X_cnv``). This
+  cuts ~30% with identical results; set ``False`` to keep CopyKAT's native heatmap.
+* ``n_cores`` speeds the ``parallelDist`` passes (not the single-threaded ``hclust``);
+  use all physical cores.
 """
 
 from __future__ import annotations
@@ -106,6 +119,8 @@ def _call_copykat_r(
     genome: str,
     n_cores: int,
     work_dir: Path,
+    skip_internal_plots: bool = True,
+    seed: int | None = None,
 ):
     """Invoke ``copykat::copykat`` via rpy2 and return (prediction_df, chroms, cell_names, values).
 
@@ -127,12 +142,35 @@ def _call_copykat_r(
     env["norm_cells"] = ro.StrVector([str(c) for c in normal_safe_names]) if normal_safe_names else ro.StrVector([""])
     env["work_dir"] = ro.StrVector([str(work_dir)])
 
+    # CopyKAT's internal heatmap.3 (its intermediate + final step-10 heatmaps) does a full
+    # cell x cell parallelDist + hclust purely to draw a jpeg InSituCNV never uses -- ~30% of
+    # runtime. No-op it for the duration of the call; the returned prediction/CNAmat/hclustering
+    # are finalized before plotting, so results are unchanged. Restored in the tryCatch finally
+    # (even on error). ro.r runs at top level, so on.exit is not usable here.
+    if skip_internal_plots:
+        # The stub must open a blank frame: CopyKAT draws a legend/text on the same device
+        # after heatmap.3, which needs plot.new(). We still skip heatmap.3's expensive
+        # distfun/hclustfun (never evaluated), which is the whole point.
+        skip_setup = (
+            '.ck_heatmap3 <- copykat::heatmap.3\n'
+            '    assignInNamespace("heatmap.3", '
+            'function(...) { try(graphics::plot.new(), silent = TRUE); invisible(NULL) }, ns = "copykat")'
+        )
+        skip_restore = '; assignInNamespace("heatmap.3", .ck_heatmap3, ns = "copykat")'
+    else:
+        skip_setup = ""
+        skip_restore = ""
+
+    seed_block = f"set.seed({int(seed)})" if seed is not None else ""
+
     r_script = f"""
     suppressMessages(library(copykat))
     rownames(mat) <- gene_names
     colnames(mat) <- cell_names
     old_wd <- getwd()
     setwd(work_dir)
+    {seed_block}
+    {skip_setup}
     res <- tryCatch(
         copykat(
             rawmat = mat,
@@ -152,7 +190,7 @@ def _call_copykat_r(
             genome = "{genome}",
             n.cores = {n_cores}
         ),
-        finally = setwd(old_wd)
+        finally = {{ setwd(old_wd){skip_restore} }}
     )
     pred <- res$prediction
     cna <- as.data.frame(res$CNAmat)
@@ -201,6 +239,8 @@ def run_copykat(
     sam_name: str = "insitucnv",
     output_seg: bool = False,
     plot_genes: bool = False,
+    skip_internal_plots: bool = True,
+    seed: int | None = None,
     output_dir: str | Path | None = None,
     pred_key: str = "copykat_pred",
     status_key: str = "cnv_status",
@@ -286,6 +326,8 @@ def run_copykat(
         genome=genome,
         n_cores=n_cores,
         work_dir=work_dir,
+        skip_internal_plots=skip_internal_plots,
+        seed=seed,
     )
 
     kept_original = [safe_to_original.get(c, c) for c in result_safe_cells]
@@ -322,6 +364,8 @@ def run_copykat(
         "low_dr": low_dr,
         "up_dr": up_dr,
         "distance": distance,
+        "skip_internal_plots": skip_internal_plots,
+        "seed": seed,
         "output_dir": str(work_dir),
     }
     return out
@@ -388,3 +432,108 @@ def _apply_copykat_result(
         categories.append(undefined_label)
     adata.obs[status_key] = pd.Categorical(status, categories=categories)
     return adata
+
+
+def _majority(values: pd.Series):
+    """Most frequent value in a Series, or None if empty."""
+    vc = values.value_counts()
+    return None if vc.empty else vc.index[0]
+
+
+def propagate_cnv_labels(
+    adata_full,
+    adata_labeled,
+    label_keys: Sequence[str] = ("cnv_status", "copykat_pred"),
+    method: str = "cluster",
+    cluster_key: str = "leiden_r1.0",
+    embedding: str = "X_pca",
+    n_neighbors: int = 15,
+    unknown_label: str = "unknown",
+    suffix: str = "_propagated",
+    copy: bool = False,
+):
+    """Extend CNV labels from a labeled (e.g. CopyKAT-run) subset to every cell.
+
+    Running CopyKAT on a subsample is far faster (its cost is ~O(cells^2)), but the
+    cells that were not run get no call. This copies each labeled column onto the
+    full object so all cells carry a label, writing ``<label><suffix>`` into
+    ``adata_full.obs``.
+
+    **These are copied cluster/neighbour calls, not per-cell inferred CNV.** No
+    ``X_cnv`` is fabricated for cells CopyKAT never processed; only the categorical
+    label is propagated, on the biological premise that aneuploidy is largely a
+    clone/cluster-level property.
+
+    Parameters
+    ----------
+    adata_full
+        All cells (superset). Must contain ``cluster_key`` (for ``method="cluster"``)
+        or ``obsm[embedding]`` (for ``method="knn"``).
+    adata_labeled
+        The subset that was actually run, carrying the ``label_keys`` in ``obs``.
+    method
+        ``"cluster"`` -- majority label among labeled cells sharing each
+        ``cluster_key`` group. ``"knn"`` -- majority label of each full cell's
+        ``n_neighbors`` nearest labeled cells in ``obsm[embedding]``.
+    label_keys
+        Which ``obs`` columns to propagate (skipped if absent in ``adata_labeled``).
+    unknown_label
+        Assigned to full cells with no labeled neighbour / empty cluster.
+
+    Returns
+    -------
+    AnnData
+        ``adata_full`` with ``<label><suffix>`` columns added and a
+        ``uns["insitucnv"]["label_propagation"]`` record (method + coverage).
+    """
+    if method not in {"cluster", "knn"}:
+        raise ValueError(f"Unknown method '{method}'. Choose 'cluster' or 'knn'.")
+
+    full = adata_full.copy() if copy else adata_full
+    present = [k for k in label_keys if k in adata_labeled.obs]
+    if not present:
+        raise KeyError(f"None of label_keys {list(label_keys)} found in adata_labeled.obs.")
+
+    coverage: dict[str, float] = {}
+
+    if method == "cluster":
+        if cluster_key not in full.obs or cluster_key not in adata_labeled.obs:
+            raise KeyError(f"cluster_key '{cluster_key}' must be in both objects' .obs for method='cluster'.")
+        lab_clusters = adata_labeled.obs[cluster_key].astype(str)
+        full_clusters = full.obs[cluster_key].astype(str)
+        for key in present:
+            lab_vals = adata_labeled.obs[key].astype(str)
+            mapping = {cl: _majority(lab_vals[lab_clusters == cl]) for cl in full_clusters.unique()}
+            out_col = full_clusters.map(mapping).fillna(unknown_label)
+            full.obs[f"{key}{suffix}"] = pd.Categorical(out_col)
+            coverage[key] = float((out_col != unknown_label).mean())
+    else:
+        if embedding not in full.obsm or embedding not in adata_labeled.obsm:
+            raise KeyError(f"embedding '{embedding}' must be in both objects' .obsm for method='knn'.")
+        from sklearn.neighbors import NearestNeighbors
+
+        n_dim = min(full.obsm[embedding].shape[1], adata_labeled.obsm[embedding].shape[1])
+        ref = np.asarray(adata_labeled.obsm[embedding])[:, :n_dim]
+        qry = np.asarray(full.obsm[embedding])[:, :n_dim]
+        k = min(n_neighbors, ref.shape[0])
+        nn = NearestNeighbors(n_neighbors=k).fit(ref)
+        _, idx = nn.kneighbors(qry)  # (n_full, k) indices into the labeled set
+        for key in present:
+            lab_vals = adata_labeled.obs[key].astype(str).to_numpy()
+            neigh = lab_vals[idx]  # (n_full, k)
+            voted = [pd.Series(row).value_counts().index[0] for row in neigh]
+            full.obs[f"{key}{suffix}"] = pd.Categorical(voted)
+            coverage[key] = 1.0
+
+    full.uns.setdefault("insitucnv", {})["label_propagation"] = {
+        "method": method,
+        "cluster_key": cluster_key if method == "cluster" else None,
+        "embedding": embedding if method == "knn" else None,
+        "n_neighbors": n_neighbors if method == "knn" else None,
+        "propagated_keys": [f"{k}{suffix}" for k in present],
+        "n_labeled": int(adata_labeled.n_obs),
+        "n_full": int(full.n_obs),
+        "coverage": coverage,
+        "note": "Propagated labels are copied cluster/neighbour calls, not per-cell inferred CNV.",
+    }
+    return full

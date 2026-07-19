@@ -59,6 +59,14 @@ its diploid baseline. **Note:** CopyKAT was built for scRNA-seq with thousands o
 genes; its `min.gene.per.cell` default (200) is relaxed here for small image-based
 panels. See `insitucnv/tl/copykat.py` for details.
 
+**Runtime.** CopyKAT's cost is ~O(cells²) (repeated cell×cell `parallelDist` +
+`hclust`), e.g. ~2 h for ~10k cells. `run_copykat` skips CopyKAT's redundant internal
+heatmap by default (`skip_internal_plots=True`, ~30% faster, identical results). Using
+fewer cells is the strongest lever; to still label every cell from a fast subsampled
+run, `insitucnv.tl.propagate_cnv_labels` (or the comparison script's `--propagate`
+flag) copies the calls to all cells by transcriptomic cluster or kNN — a copied label,
+not per-cell inferred CNV.
+
 ### Environment and install (CopyKAT backend)
 
 ```bash

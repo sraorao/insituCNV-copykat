@@ -4,6 +4,25 @@ All notable changes to this fork of InSituCNV are documented here.
 
 ## [Unreleased]
 
+### Performance & coverage
+- `run_copykat(skip_internal_plots=True)` (default): no-ops CopyKAT's internal
+  `heatmap.3` for the duration of the call, skipping the full cell×cell
+  `parallelDist` + `hclust` it runs only to draw a jpeg InSituCNV never uses
+  (InSituCNV renders its own heatmap from `X_cnv`). Cuts ~30% of CopyKAT wall-time
+  with byte-identical `prediction`/`CNAmat`/`X_cnv`. Set `False` to restore the
+  native heatmap. CopyKAT cost is ~O(cells²), so the biggest lever remains using
+  fewer cells; `n_cores` speeds the `parallelDist` passes (not `hclust`).
+- `run_copykat(seed=...)`: sets the R RNG seed before `copykat()` for reproducible
+  runs (CopyKAT's MCMC segmentation is otherwise stochastic). The comparison script
+  seeds both backends. `None` (default) keeps CopyKAT's native non-deterministic
+  behaviour.
+- New optional `insitucnv.tl.propagate_cnv_labels(adata_full, adata_labeled, ...)`:
+  extends a subsampled CopyKAT/inferCNV run's calls to every cell by transcriptomic
+  cluster majority (`method="cluster"`) or kNN (`method="knn"`). These are copied
+  cluster/neighbour labels, **not** per-cell inferred CNV (no `X_cnv` is fabricated).
+  Exposed as an opt-in `--propagate cluster|knn` flag in
+  `scripts/compare_backends_prostate.py` (off by default).
+
 ### Added — CopyKAT backend
 - Forked [Moldia/InSituCNV](https://github.com/Moldia/InSituCNV) and added an
   alternative CNV-calling backend based on the R package

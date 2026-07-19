@@ -230,6 +230,7 @@ def run_backend(prep, backend: str, out: Path, n_cores: int):
             min_gene_per_cell=5,
             n_cores=n_cores,
             sam_name=f"prostate_{backend}",
+            seed=SEED,
             output_dir=str(out / "copykat_raw"),
         )
 
@@ -399,6 +400,47 @@ def stage_f(out: Path):
 
 
 # --------------------------------------------------------------------------- #
+# Optional: propagate the subsampled CopyKAT labels to every cell (opt-in).
+# --------------------------------------------------------------------------- #
+def stage_propagate(out: Path, method: str):
+    import matplotlib.pyplot as plt
+    import scanpy as sc
+    from insitucnv.tl import propagate_cnv_labels
+
+    full = sc.read_h5ad(out / "adata_epithelial_full.h5ad")
+    labeled = sc.read_h5ad(out / "copykat" / "adata_copykat.h5ad")
+    print(f">> propagating CopyKAT labels ({method}) from {labeled.n_obs} -> {full.n_obs} cells", flush=True)
+
+    if method == "knn":
+        # Put both objects in ONE PCA space (labeled is a subset of full), then kNN-vote.
+        full.X = full.layers["raw_counts"].copy()
+        sc.pp.normalize_total(full, target_sum=1e4); sc.pp.log1p(full); sc.pp.pca(full, n_comps=50)
+        mask = full.obs_names.isin(labeled.obs_names)
+        lab_view = full[mask].copy()
+        for key in ("cnv_status", "copykat_pred"):
+            lab_view.obs[key] = labeled.obs.loc[lab_view.obs_names, key].to_numpy()
+        result = propagate_cnv_labels(full, lab_view, method="knn", embedding="X_pca")
+    else:
+        result = propagate_cnv_labels(full, labeled, method="cluster", cluster_key="transcriptomic_cluster")
+
+    comp = out / "comparison"; comp.mkdir(parents=True, exist_ok=True)
+    result.write(comp / "propagated_full.h5ad", compression="gzip")
+    print("   coverage:", result.uns["insitucnv"]["label_propagation"]["coverage"], flush=True)
+
+    col = "cnv_status_propagated"
+    if col in result.obs and "spatial" in result.obsm:
+        coords = np.asarray(result.obsm["spatial"])
+        aneu = result.obs["copykat_pred_propagated"].astype(str).str.lower().str.contains("aneuploid") \
+            if "copykat_pred_propagated" in result.obs else (result.obs[col].astype(str) == "tumor")
+        fig, ax = plt.subplots(figsize=(9, 8))
+        ax.scatter(coords[:, 0], coords[:, 1], c=aneu.map({True: "crimson", False: "lightgray"}), s=3, linewidths=0)
+        ax.set_title(f"Propagated CopyKAT aneuploid ({method}) — all {result.n_obs} cells")
+        ax.set_aspect("equal"); ax.invert_yaxis(); ax.set_xticks([]); ax.set_yticks([])
+        fig.savefig(comp / f"spatial_propagated_{method}.png", dpi=200, bbox_inches="tight")
+        plt.close(fig)
+    print(f"   propagation written -> {comp}", flush=True)
+
+
 def main():
     global DATA, CACHE, REFERENCE_CATEGORIES, TUMOR_PATTERN
     ap = argparse.ArgumentParser()
@@ -412,6 +454,10 @@ def main():
     ap.add_argument("--cap-per-type", type=int, default=1250, help="max cells per cell type in subsample")
     ap.add_argument("--target-cells", type=int, default=10000)
     ap.add_argument("--n-cores", type=int, default=min(8, os.cpu_count() or 1))
+    ap.add_argument("--propagate", choices=["cluster", "knn"], default=None,
+                    help="OPTIONAL: after Stage E, copy the subsampled CopyKAT calls to ALL cells "
+                         "by transcriptomic cluster majority (cluster) or kNN. Off by default. "
+                         "Note: propagated labels are copied, not per-cell inferred CNV.")
     args = ap.parse_args()
 
     DATA = args.data
@@ -429,6 +475,8 @@ def main():
         stage_e(out)
     if args.stage == "F":
         stage_f(out)
+    if args.propagate and args.stage in ("E", "all"):
+        stage_propagate(out, args.propagate)
 
 
 if __name__ == "__main__":

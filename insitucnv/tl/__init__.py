@@ -11,7 +11,7 @@ from insitucnv.tl.cnv import (
     prepare_cnv_input,
     run_infercnv,
 )
-from insitucnv.tl.copykat import run_copykat
+from insitucnv.tl.copykat import propagate_cnv_labels, run_copykat
 from insitucnv.tl.moments import smooth_data_for_cnv
 
 __all__ = [
@@ -25,6 +25,7 @@ __all__ = [
     "mean_cnv_per_gene",
     "normalize_counts",
     "prepare_cnv_input",
+    "propagate_cnv_labels",
     "run_copykat",
     "run_infercnv",
     "smooth_data_for_cnv",
