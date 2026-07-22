@@ -215,11 +215,11 @@ def _subset_mask(adata, subset_key: str | None, subset_values: Sequence[str] | N
 
 
 def _set_cluster_palette(adata, key: str, outside_label: str | None = None, palette: str = "tab20"):
-    from matplotlib import cm
+    import matplotlib.pyplot as plt
     from matplotlib.colors import to_hex
 
     cats = pd.Categorical(adata.obs[key].astype(str)).categories
-    cmap = cm.get_cmap(palette, max(len(cats), 1))
+    cmap = plt.get_cmap(palette, max(len(cats), 1))
     colors = []
     for idx, category in enumerate(cats):
         if outside_label is not None and str(category) == str(outside_label):
