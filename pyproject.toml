@@ -3,15 +3,20 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "insitucnv"
-version = "0.1.0"
-description = "Reusable tools for in situ CNV inference in image-based spatial transcriptomics."
+# Distribution name differs from upstream because PyPI's `insitucnv` is theirs.
+# The import name is unchanged: `import insitucnv` works exactly as upstream.
+name = "insitucnv-copykat"
+version = "0.3.0"
+description = "InSituCNV (Jensen et al.) with an optional CopyKAT backend, and dependency bounds relaxed for modern anndata/pandas."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 authors = [
-  { name = "Augusta" }
+  { name = "Augusta" }              # upstream InSituCNV; the method and nearly all code
+]
+maintainers = [
+  { name = "Srinivasa Rao Rao" }    # this fork only
 ]
 keywords = [
   "copy-number-variation",
@@ -67,10 +72,11 @@ dev = [
 insitucnv = "insitucnv.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/Moldia/InSituCNV"
-Documentation = "https://insitucnv.readthedocs.io/"
-Repository = "https://github.com/Moldia/InSituCNV"
-Issues = "https://github.com/Moldia/InSituCNV/issues"
+Homepage = "https://github.com/sraorao/insituCNV-copykat"
+Repository = "https://github.com/sraorao/insituCNV-copykat"
+Issues = "https://github.com/sraorao/insituCNV-copykat/issues"
+"Upstream project" = "https://github.com/Moldia/InSituCNV"
+"Upstream documentation" = "https://insitucnv.readthedocs.io/"
 
 [tool.setuptools]
 include-package-data = true

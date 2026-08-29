@@ -102,11 +102,15 @@ https://doi.org/10.1101/2025.07.02.662761
 
 ## Installation
 
-Install the released package from PyPI when available:
+This fork is published on PyPI as **`insitucnv-copykat`**, because `insitucnv` is
+upstream's name. The import name is unchanged:
 
 ```bash
-pip install insitucnv
+pip install insitucnv-copykat     # then: import insitucnv
 ```
+
+Install upstream's own release with `pip install insitucnv` instead if you do not need
+the CopyKAT backend or the relaxed anndata/pandas bounds.
 
 Clone the repository and install the package in editable mode:
 

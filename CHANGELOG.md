@@ -2,7 +2,20 @@
 
 All notable changes to this fork of InSituCNV are documented here.
 
-## [Unreleased]
+## [0.3.0] — 2026-08-29
+
+### Packaging
+- **Published to PyPI as `insitucnv-copykat`.** The distribution is renamed because
+  `insitucnv` on PyPI is upstream's; the *import* name stays `insitucnv`, so no code
+  changes. Installing both distributions into one environment would have them fight over
+  that import — pick one.
+- Project URLs point at this fork, with upstream linked as "Upstream project".
+  `maintainers` names the fork maintainer; `authors` still names upstream, who wrote the
+  method and nearly all of the code.
+- The version jumps 0.1.0 → 0.3.0 rather than 0.2.0: `v0.2.0` is already a git tag on
+  this repo, pinned by a consumer as `insitucnv @ git+…@v0.2.0`, and that tag still
+  installs a distribution called `insitucnv`. Reusing the number for a differently-named
+  distribution would make one version string mean two things.
 
 ### Performance & coverage
 - `run_copykat(skip_internal_plots=True)` (default): no-ops CopyKAT's internal
